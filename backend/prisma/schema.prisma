@@ -1,0 +1,60 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  username  String   @unique
+  password  String
+  role      String   @default("officer")
+  createdAt DateTime @default(now())
+}
+
+model SyncLog {
+  id        Int      @id @default(autoincrement())
+  source    String
+  status    String
+  added     Int      @default(0)
+  skipped   Int      @default(0)
+  message   String?
+  createdAt DateTime @default(now())
+}
+
+model CellTower {
+  id        Int    @id @default(autoincrement())
+  cellId    Int
+  mcc       Int
+  mnc       Int
+  lac       Int
+  lat       Float
+  lng       Float
+  range     Int    @default(0)
+  samples   Int    @default(0)
+  operator  String @default("unknown")
+
+  @@unique([cellId, mcc, mnc, lac])
+}
+
+model Incident {
+  id          Int      @id @default(autoincrement())
+  acledId     Int?     @unique
+  date        DateTime
+  province    String
+  district    String?
+  subdistrict String?
+  lat         Float
+  lng         Float
+  type        String
+  severity    Int      @default(1)
+  deaths      Int      @default(0)
+  injured     Int      @default(0)
+  description String?
+  status      String   @default("confirmed")
+  sourceUrl   String?
+  createdAt   DateTime @default(now())
+}
