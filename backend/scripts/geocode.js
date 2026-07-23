@@ -125,4 +125,8 @@ async function run() {
   await prisma.$disconnect()
 }
 
-run()
+// export helper ให้สคริปต์อื่น (เช่น sync-rss) เรียกใช้ได้
+module.exports = { extractDistrict, geocode, isProvinceCenterCoord, KNOWN_DISTRICTS }
+
+// รัน batch เฉพาะตอนถูกเรียกตรง ๆ (node geocode.js) ไม่ใช่ตอน require
+if (require.main === module) run()

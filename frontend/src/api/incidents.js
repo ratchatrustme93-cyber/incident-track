@@ -21,3 +21,10 @@ export const getMovement = () => api.get('/incidents/movement').then(r => r.data
 export const getCellTowers = () => api.get('/celltowers').then(r => r.data)
 export const getCellAnalysis = () => api.get('/celltowers/analysis').then(r => r.data)
 export const getClusters = () => api.get('/incidents/clusters').then(r => r.data)
+
+// เปิด SSE stream — เรียก onUpdate() ทุกครั้งที่ backend broadcast ว่าข้อมูลเปลี่ยน
+export function subscribeIncidents(onUpdate) {
+  const es = new EventSource('/api/incidents/stream')
+  es.addEventListener('incidents', onUpdate)
+  return es
+}

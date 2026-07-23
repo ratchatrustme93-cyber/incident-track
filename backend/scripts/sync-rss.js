@@ -3,7 +3,11 @@ require('dotenv').config({ path: require('path').join(__dirname, '../.env') })
 const https = require('https')
 const { parseStringPromise } = require('xml2js')
 const { PrismaClient } = require('@prisma/client')
+const { extractDistrict, geocode } = require('./geocode')
+const { notifyUpdate } = require('./notify')
 const prisma = new PrismaClient()
+
+const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 // Google News RSS — ค้นหาข่าว จชต.
 const RSS_QUERIES = [
@@ -117,15 +121,25 @@ async function sync() {
         const type = detectType(fullText)
         const deaths = detectDeaths(fullText)
         const injured = detectInjured(fullText)
-        const coords = PROVINCE_COORDS[province]
 
         const existing = await prisma.incident.findFirst({ where: { sourceUrl: link } })
         if (existing) { totalSkipped++; continue }
+
+        // auto-geocode: หาอำเภอจากเนื้อข่าว แล้วแปลงเป็นพิกัดจริง (Nominatim)
+        // ถ้าไม่พบอำเภอ ใช้พิกัดกลางจังหวัดเป็น default (เหมือนเดิม)
+        const district = extractDistrict(fullText, province)
+        let coords = PROVINCE_COORDS[province]
+        if (district) {
+          const geo = await geocode(district, province)
+          await sleep(1100)  // Nominatim policy: 1 req/sec
+          if (geo.found && geo.lat && geo.lng) coords = { lat: geo.lat, lng: geo.lng }
+        }
 
         await prisma.incident.create({
           data: {
             date: pubDate,
             province,
+            district: district || null,
             lat: coords.lat,
             lng: coords.lng,
             type,
@@ -153,7 +167,10 @@ async function sync() {
   })
 
   console.log(`\n✅ เพิ่มข่าวใหม่ ${totalAdded} รายการ (สถานะ: รอยืนยันพิกัด)`)
-  if (totalAdded > 0) console.log('   → เปิดแอปแล้วไปที่ tab "รอยืนยัน" เพื่อเพิ่มพิกัดครับ')
+  if (totalAdded > 0) {
+    console.log('   → เปิดแอปแล้วไปที่ tab "รอยืนยัน" เพื่อเพิ่มพิกัดครับ')
+    await notifyUpdate({ source: 'rss', added: totalAdded })  // เด้ง realtime หาทุก client
+  }
   await prisma.$disconnect()
 }
 

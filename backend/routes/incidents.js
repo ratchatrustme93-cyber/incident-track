@@ -2,7 +2,35 @@ const express = require('express')
 const router = express.Router()
 const { PrismaClient } = require('@prisma/client')
 const { authMiddleware } = require('../middleware/auth')
+const { addClient, broadcast } = require('../sse')
 const prisma = new PrismaClient()
+
+// SSE stream — client ต่อค้างไว้ แล้วรอรับแจ้งเตือนเมื่อข้อมูลเปลี่ยน (realtime)
+router.get('/stream', (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  })
+  res.write('retry: 5000\n\n')
+  res.write('event: connected\ndata: {}\n\n')
+  addClient(res)
+
+  // heartbeat กัน connection ตายจาก proxy/timeout
+  const hb = setInterval(() => res.write(': ping\n\n'), 25000)
+  req.on('close', () => clearInterval(hb))
+})
+
+// internal — ให้ sync script (RSS/ACLED) แจ้งว่ามีข้อมูลใหม่ แล้ว broadcast ต่อ
+// ป้องกันด้วย shared secret (JWT_SECRET) ไม่ให้เรียกจากภายนอก
+router.post('/notify', (req, res) => {
+  if (req.headers['x-sync-secret'] !== process.env.JWT_SECRET) {
+    return res.status(401).json({ error: 'unauthorized' })
+  }
+  broadcast('incidents', { action: 'synced', ...req.body })
+  res.json({ ok: true })
+})
 
 router.get('/', async (req, res) => {
   try {
@@ -125,6 +153,7 @@ router.post('/', authMiddleware, async (req, res) => {
         description
       }
     })
+    broadcast('incidents', { action: 'created', id: incident.id })
     res.status(201).json(incident)
   } catch (err) {
     res.status(400).json({ error: err.message })
@@ -148,6 +177,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
         description
       }
     })
+    broadcast('incidents', { action: 'updated', id: incident.id })
     res.json(incident)
   } catch (err) {
     res.status(400).json({ error: err.message })
@@ -184,6 +214,7 @@ router.post('/:id/confirm', authMiddleware, async (req, res) => {
         ...(description && { description })
       }
     })
+    broadcast('incidents', { action: 'confirmed', id: incident.id })
     res.json(incident)
   } catch (err) {
     res.status(400).json({ error: err.message })
@@ -390,6 +421,7 @@ router.get('/clusters', async (req, res) => {
 router.delete('/:id', authMiddleware, async (req, res) => {
   try {
     await prisma.incident.delete({ where: { id: parseInt(req.params.id) } })
+    broadcast('incidents', { action: 'deleted', id: parseInt(req.params.id) })
     res.json({ success: true })
   } catch (err) {
     res.status(400).json({ error: err.message })

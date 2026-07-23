@@ -2,6 +2,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '../.env') })
 
 const https = require('https')
 const { PrismaClient } = require('@prisma/client')
+const { notifyUpdate } = require('./notify')
 const prisma = new PrismaClient()
 
 const ACLED_EMAIL    = process.env.ACLED_EMAIL
@@ -185,6 +186,7 @@ async function sync() {
   saveLastSyncDate()
   console.log(`✅ เพิ่ม/อัปเดต ${added} รายการ, ข้าม ${skipped} รายการ`)
   console.log(`📅 next sync จะดึงตั้งแต่: ${toDate}`)
+  if (added > 0) await notifyUpdate({ source: 'acled', added })  // เด้ง realtime หาทุก client
   await prisma.$disconnect()
 }
 

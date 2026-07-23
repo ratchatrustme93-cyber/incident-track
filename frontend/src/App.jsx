@@ -5,7 +5,7 @@ import StatsCards from './components/StatsCards'
 import { TypePieChart, TimelineChart, HourlyChart } from './components/Charts'
 import IncidentList from './components/IncidentList'
 import DraftList from './components/DraftList'
-import { getIncidents, getStats, getDrafts } from './api/incidents'
+import { getIncidents, getStats, getDrafts, subscribeIncidents } from './api/incidents'
 import IntelAnalysis from './components/IntelAnalysis'
 import MovementAnalysis from './components/MovementAnalysis'
 import ClusterAnalysis from './components/ClusterAnalysis'
@@ -68,7 +68,15 @@ export default function App() {
     setUser(null)
   }
 
-  // auto-refresh ทุก 5 นาที
+  // realtime ผ่าน SSE — โหลดใหม่ทันทีเมื่อ backend แจ้งว่าข้อมูลเปลี่ยน
+  useEffect(() => {
+    const es = subscribeIncidents(() => {
+      load().then(() => setLastUpdated(new Date()))
+    })
+    return () => es.close()
+  }, [load])
+
+  // auto-refresh ทุก 5 นาที — fallback เผื่อ SSE หลุด และเก็บข้อมูลจาก sync script (RSS/ACLED)
   useEffect(() => {
     const interval = setInterval(() => {
       load().then(() => setLastUpdated(new Date()))
