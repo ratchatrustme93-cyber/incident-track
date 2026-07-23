@@ -95,6 +95,7 @@ function fetchRSS(query) {
 async function sync() {
   console.log('📰 กำลังดึงข่าว จชต. จาก Google News...')
   let totalAdded = 0
+  let totalConfirmed = 0
   let totalSkipped = 0
   const errors = []
 
@@ -126,13 +127,18 @@ async function sync() {
         if (existing) { totalSkipped++; continue }
 
         // auto-geocode: หาอำเภอจากเนื้อข่าว แล้วแปลงเป็นพิกัดจริง (Nominatim)
-        // ถ้าไม่พบอำเภอ ใช้พิกัดกลางจังหวัดเป็น default (เหมือนเดิม)
+        // ถ้า geocode ระดับอำเภอสำเร็จ → auto-confirm ขึ้นแผนที่เลย
+        // ถ้าไม่พบอำเภอ → ใช้พิกัดกลางจังหวัด + คงเป็น draft ให้คนยืนยันเอง
         const district = extractDistrict(fullText, province)
         let coords = PROVINCE_COORDS[province]
+        let geocoded = false
         if (district) {
           const geo = await geocode(district, province)
           await sleep(1100)  // Nominatim policy: 1 req/sec
-          if (geo.found && geo.lat && geo.lng) coords = { lat: geo.lat, lng: geo.lng }
+          if (geo.found && geo.lat && geo.lng) {
+            coords = { lat: geo.lat, lng: geo.lng }
+            geocoded = true
+          }
         }
 
         await prisma.incident.create({
@@ -147,11 +153,12 @@ async function sync() {
             deaths,
             injured,
             description: title.slice(0, 300),
-            status: 'draft',
+            status: geocoded ? 'confirmed' : 'draft',
             sourceUrl: link
           }
         })
         totalAdded++
+        if (geocoded) totalConfirmed++
       }
     } catch (err) {
       console.error(`  ⚠️  error ใน query "${query}":`, err.message)
@@ -166,10 +173,11 @@ async function sync() {
     data: { source: 'rss', status, added: totalAdded, skipped: totalSkipped, message }
   })
 
-  console.log(`\n✅ เพิ่มข่าวใหม่ ${totalAdded} รายการ (สถานะ: รอยืนยันพิกัด)`)
+  const totalDraft = totalAdded - totalConfirmed
+  console.log(`\n✅ เพิ่มข่าวใหม่ ${totalAdded} รายการ — auto-confirm ${totalConfirmed} (ขึ้นแผนที่แล้ว), รอยืนยัน ${totalDraft}`)
+  if (totalDraft > 0) console.log('   → รายการที่หาอำเภอไม่ได้อยู่ใน tab "รอยืนยัน" ให้เพิ่มพิกัดเองครับ')
   if (totalAdded > 0) {
-    console.log('   → เปิดแอปแล้วไปที่ tab "รอยืนยัน" เพื่อเพิ่มพิกัดครับ')
-    await notifyUpdate({ source: 'rss', added: totalAdded })  // เด้ง realtime หาทุก client
+    await notifyUpdate({ source: 'rss', added: totalAdded, confirmed: totalConfirmed })  // เด้ง realtime หาทุก client
   }
   await prisma.$disconnect()
 }
